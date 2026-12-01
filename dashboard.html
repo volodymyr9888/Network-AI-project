@@ -30,11 +30,11 @@ summary{cursor:pointer;font-size:14px;font-weight:600;list-style:none;display:fl
 <button data-action="prefill">Načítať 127 hodnôt</button> <button data-action="reset">Od začiatku</button>
 </div><div><a class="download" href="/predictions.csv" download="predikcie.csv">Predikcie CSV</a> <a class="download" href="/telemetry.csv" download="merania.csv">Merania CSV</a></div></div>
 <p class="detail" id="live-progress"></p><div id="status" role="status">Načítava sa model…</div><div id="error" role="alert"></div>
-<section class="panel"><h2>AI · riziko zhoršenia v nasledujúcich 5 s</h2><p id="onset-warning" role="status">Čakáme na telemetriu.</p><p id="onset-score" class="detail"></p><svg id="risk-chart" viewBox="0 0 1100 200" role="img" aria-label="Riziko z telemetrie, prah a začiatky problémov"></svg><p class="detail">Skóre 0–1 · prerušovaná čiara = prah · zvislé čiary = skutočné začiatky. Skóre nie je kalibrovaná pravdepodobnosť.</p><details><summary>Vstupy telemetrickej AI</summary><p id="risk-inputs" class="detail"></p></details></section><section class="panel"><h2>Modely · ďalší beh</h2>
+<section class="panel"><h2>AI · riziko zhoršenia v nasledujúcich 5 s</h2><p id="onset-warning" role="status">Čakáme na telemetriu.</p><p id="onset-score" class="detail"></p><div id="candidate-table"></div><svg id="risk-chart" viewBox="0 0 1100 200" role="img" aria-label="Riziko z telemetrie, prah a začiatky problémov"></svg><p class="detail">Skóre 0–1 · prerušovaná čiara = prah · zvislé čiary = skutočné začiatky. Skóre nie je kalibrovaná pravdepodobnosť.</p><details><summary>Vstupy telemetrickej AI</summary><p id="risk-inputs" class="detail"></p></details></section><section class="panel"><h2>Modely · ďalší beh</h2>
 <div class="toolbar"><label>Predikcia rýchlosti <select id="launch-model"><option value="tirex">TiRex-2</option><option value="chronos">Chronos-2</option><option value="bolt-tiny">Chronos-Bolt Tiny</option><option value="bolt-small">Chronos-Bolt Small</option><option value="bolt-base">Chronos-Bolt Base · 205M</option><option value="t5-large">Chronos-T5 Large · 710M</option><option value="persistence">Posledná hodnota (baseline)</option></select></label>
 <label>Zariadenie <select id="launch-device"><option value="cpu">CPU</option><option value="cuda">NVIDIA GPU · CUDA</option></select></label>
 <label>Scenár <select id="launch-cause"><option value="interference">Rádiové rušenie</option><option value="power">Pokles výkonu</option><option value="load">Zvýšený tok</option></select></label>
-<label>AI z telemetrie <select id="launch-warning"><option value="none">Vypnuté</option><option value="forest" selected>Random forest · telemetria</option><option value="logistic">Logistická regresia</option></select></label></div>
+<label>AI z telemetrie <select id="launch-warning"><option value="none">Vypnuté</option><option value="forest" selected>Random forest · telemetria</option><option value="checkpoint">Transformer · posledný winner.pt (CUDA)</option><option value="logistic">Logistická regresia</option></select></label></div>
 
 <details class="command"><summary>Príkaz na spustenie · vyžaduje nový beh</summary><label>Terminál <select id="launch-shell"><option value="windows">PowerShell · Windows</option><option value="linux">WSL / Linux</option></select></label><p class="detail">Spustiť v priečinku projektu.</p><p class="detail" id="model-note"></p><pre id="launch-command" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><button id="copy-command">Kopírovať</button></details>
 
@@ -145,6 +145,9 @@ function renderIncidents(summary){
  el('incident-note').textContent='Pokles pod 50 % aspoň 2 s · varovanie 1–5 s vopred · iba po zdravom kontexte.'+(q.pending?' Čaká na vyhodnotenie: '+q.pending+'.':'');
 }
 function renderRisk(s){
+ const candidates=s.live_candidates||[];
+ el('candidate-table').innerHTML=candidates.length?'<h3>5G NR · porovnanie v tomto behu</h3><table><tr><th>Model</th><th>Odhady</th><th>Zachytené</th><th>Zmeškané</th><th>Bez včasného odhadu</th><th>Falošné epizódy</th></tr>'+candidates.map(c=>'<tr><td>'+c.kind+' · '+c.checkpoint_sha256.slice(0,8)+'</td><td>'+c.records.length+'</td><td>'+c.summary.detected+'</td><td>'+c.summary.missed+'</td><td>'+c.summary.unavailable+'</td><td>'+c.summary.false_alarms.length+'</td></tr>').join('')+'</table>':'';
+
  const records=s.warning_records||[],latest=records.at(-1),threshold=s.warning_model?.threshold;
  const x=t=>50+t/180*1020,y=v=>165-v*130;
  let svg='<path d="M50 35V165H1070" stroke="#555" fill="none"/>';
@@ -158,11 +161,11 @@ function renderRisk(s){
  for(const r of records.filter(r=>r.alarm))svg+='<circle cx="'+x(r.issued_at)+'" cy="'+y(r.score)+'" r="2.5" fill="#fff"><title>Varovanie: '+r.issued_at+' s; dostupné: '+r.available_at_s+' s</title></circle>';
  el('risk-chart').innerHTML=svg;
  const inputs=latest?.telemetry;
- el('risk-inputs').textContent=inputs?'Model: '+s.warning_model.kind+' · CPU · posledných '+inputs.window_seconds+' s: posledná hodnota, priemer, smerodajná odchýlka, trend, zmena a chýbajúce údaje. Dostupné: '+inputs.available.map(n=>labels[n]||n).join('; ')+'. Chýbajúce: '+(inputs.missing.join(', ')||'žiadne')+'. Bez budúcich zásahov simulátora.':'Vstupy sa zobrazia pri prvom vyhodnotení. Model potrebuje zdravý kontext pred začiatkom problému.';
+ el('risk-inputs').textContent=inputs?'Model: '+s.warning_model.kind+' · '+(s.warning_model.device||'cpu')+' · posledných '+inputs.window_seconds+' s · '+(s.warning_model.checkpoint_sha256?'časové rady a maska chýbajúcich meraní':'štatistiky telemetrie')+'. Dostupné: '+inputs.available.map(n=>labels[n]||n).join('; ')+'. Chýbajúce: '+(inputs.missing.join(', ')||'žiadne')+'. Bez budúcich zásahov simulátora.':'Vstupy sa zobrazia pri prvom vyhodnotení. Model potrebuje zdravý kontext pred začiatkom problému.';
 }
 function render(s){
   state=s;const f=s.forecasts.at(-1),actual=new Map(s.observed);
-  if(!launchInitialized&&s.model_metadata?.model){el('launch-model').value=s.model_metadata.model;el('launch-device').value=s.model_metadata.device;el('launch-warning').value=s.warning_model?.kind||'none';launchInitialized=true;launchCommand();}
+  if(!launchInitialized&&s.model_metadata?.model){el('launch-model').value=s.model_metadata.model;el('launch-device').value=s.model_metadata.device;el('launch-warning').value=s.warning_model?.checkpoint_sha256?'checkpoint':s.warning_model?.kind||'none';launchInitialized=true;launchCommand();}
   renderIncidents(el('incident-source').value==='speed'?s.incident_summary:s.telemetry_incidents);
   renderRisk(s);
   const mem=f?.gpu_memory;

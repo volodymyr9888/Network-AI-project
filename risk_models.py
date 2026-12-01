@@ -7,14 +7,14 @@ from risk_protocol import FEATURE_NAMES, PROTOCOL, features
 KINDS = ('logistic','forest')
 
 
-def telemetry_context(history):
+def telemetry_context(history,window_seconds=10):
     """Describe actual past inputs; missing channels are not fabricated measurements."""
     from lab_data import METRICS
-    rows = history[-PROTOCOL['feature_seconds']:]
+    rows = history[-window_seconds:]
     available = [name for i,name in enumerate(METRICS,1)
                  if any(row[i] is not None and np.isfinite(row[i]) for row in rows)]
     return dict(available=available, missing=[name for name in METRICS if name not in available],
-                window_seconds=PROTOCOL['feature_seconds'], statistics=['last','mean','std','slope','delta','missing'])
+                window_seconds=window_seconds, statistics=['sequence','missing'] if window_seconds==128 else ['last','mean','std','slope','delta','missing'])
 
 
 def ensure_demo_model(kind, path):

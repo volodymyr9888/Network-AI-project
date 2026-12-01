@@ -61,10 +61,28 @@ class Replay:
         self.telemetry_warning = None
         self.warning_model = None
         self.warning_records = []
+        self.warning_pool = None
+        self.warning_job = None
+        self.extra_models=[]
+        self.extra_records=[]
         warning_path = os.environ.get('NETWORK_AI_WARNING_MODEL')
         if warning_path:
             from risk_models import WarningModel
-            self.warning_model = WarningModel(warning_path)
+            if os.environ.get('NETWORK_AI_WARNING_KIND')=='checkpoint':
+                from concurrent.futures import ThreadPoolExecutor
+                from gpu_selection import LiveTransformer
+                self.warning_model=LiveTransformer(warning_path,os.environ.get('NETWORK_AI_WARNING_DEVICE','cuda'))
+                hashes={self.warning_model.artifact['checkpoint_sha256']}
+                for path in json.loads(os.environ.get('NETWORK_AI_EXTRA_CHECKPOINTS','[]')):
+                    model=LiveTransformer(path,self.warning_model.device)
+                    digest=model.artifact['checkpoint_sha256']
+                    if digest in hashes: raise ValueError('Duplicate live checkpoint')
+                    hashes.add(digest)
+                    self.extra_models.append(model)
+                    self.extra_records.append([])
+                self.warning_pool=ThreadPoolExecutor(max_workers=1)
+            else:
+                self.warning_model = WarningModel(warning_path)
 
     def update_warning(self):
         if self.warning_model is None:
@@ -76,14 +94,33 @@ class Replay:
             generation = self.generation
         if not eligible(history):
             return
+        if self.warning_pool:
+            if self.warning_job and not self.warning_job.done():
+                return
+            self.warning_job=self.warning_pool.submit(self.record_warning,history,generation)
+            return
+        self.record_warning(history,generation)
+
+    def record_warning(self,history,generation):
+        for model,records in zip([self.warning_model,*self.extra_models],
+                                 [self.warning_records,*self.extra_records]):
+            self.record_model_warning(model,records,history,generation)
+
+    def record_model_warning(self,model,records,history,generation):
+        from risk_models import telemetry_context
         started = time.perf_counter()
-        score = self.warning_model(history)
+        try:
+            score = model(history)
+        except Exception as exc:
+            with self.lock:
+                self.error = f'Telemetry model: {exc}'
+            return
         with self.lock:
             if generation == self.generation:
-                self.warning_records.append(dict(issued_at=history[-1][0],
+                records.append(dict(issued_at=history[-1][0],
                     available_at_s=self.count, score=score,
-                    alarm=score >= self.warning_model.threshold,
-                    telemetry=telemetry_context(history),
+                    alarm=score >= model.threshold,
+                    telemetry=telemetry_context(history,128 if self.warning_pool else 10),
                     latency_ms=(time.perf_counter()-started)*1000))
 
     def restore_finished(self, state):
@@ -199,12 +236,13 @@ class Replay:
         with self.lock:
             observed = list(self.rows) if self.live else self.rows[:self.count]
             forecasts = list(self.forecasts)
+            extra_records=[list(records) for records in self.extra_records]
             measurements = list(self.measurements)
             run_id = self.run_id
             state = dict(count=self.count, total=len(self.rows), running=self.running,
                          telemetry_warning=self.telemetry_warning,
                          warning_records=list(self.warning_records),
-                         warning_model=dict(kind=self.warning_model.artifact['kind'], threshold=self.warning_model.threshold) if self.warning_model else None,
+                         warning_model={**{k:self.warning_model.artifact[k] for k in ('kind','device','checkpoint_sha256') if k in self.warning_model.artifact},'threshold':self.warning_model.threshold} if self.warning_model else None,
                          live=self.live, scenario=self.scenario, line_metrics=self.line_metrics,
                          model_metadata=self.model_metadata,
                          experiment=dict(seed=os.environ.get('NETWORK_AI_SEED', '0'),
@@ -227,6 +265,11 @@ class Replay:
         from incident_evaluation import forecast_incidents, warning_incidents
         state['incident_summary'] = forecast_incidents(state['prepared_measurements'] + measurements, forecasts) if self.live else None
         state['telemetry_incidents'] = warning_incidents(state['prepared_measurements'] + measurements, state['warning_records']) if self.live and self.warning_model else None
+        state['live_candidates']=[]
+        if self.warning_pool:
+            for model,records in zip([self.warning_model,*self.extra_models],[state['warning_records'],*extra_records]):
+                summary=warning_incidents(state['prepared_measurements']+measurements,records)
+                state['live_candidates'].append(dict(**model.artifact,records=records,summary=summary))
         state['warning_scores'] = None
         if self.warning_model and len(measurements) >= 10:
             from risk_protocol import onsets, evaluate
@@ -347,6 +390,7 @@ class Replay:
                 self.measurements.clear()
                 self.forecasts.clear()
                 self.warning_records.clear()
+                for records in self.extra_records: records.clear()
                 self.count = 0
                 self.line_metrics = None
                 for history in histories.values():

@@ -2,6 +2,37 @@
 
 ## RTX 3060 12 GB model selection
 
+The selection benchmark supports three transformer sizes, a two-layer recurrent GRU
+(`gru-v1`) and a causal dilated temporal convolutional network (`tcn-v1`). They share
+the same past measurements, missing-value masks, train/validation/test splits and onset labels.
+For a short three-architecture comparison on Windows:
+
+```powershell
+.\lab.cmd gpu-select --models small-v1 gru-v1 tcn-v1 --save-all --output comparisons/architectures
+.\lab.cmd live --model persistence --checkpoint comparisons/architectures/small-v1.pt --compare-checkpoints comparisons/architectures/gru-v1.pt comparisons/architectures/tcn-v1.pt --port 8773
+```
+
+To compare all three trained onset models on the same live 5G NR standalone link:
+
+```powershell
+.\lab.cmd gpu-select --save-all --output comparisons/team-5g
+.\lab.cmd live --model persistence --checkpoint comparisons/team-5g/small-v1.pt --compare-checkpoints comparisons/team-5g/large-v1.pt comparisons/team-5g/xl-v1.pt --port 8772
+```
+
+Use a new output directory for each training run. Press Run in Qtenv. The models share each
+eligible 128-second history and run sequentially in the listed order on one GPU. Each decision
+records when its result became available. If the group is busy, the next input can be skipped.
+Order can affect deadlines. Reverse the order in a second run to check this effect. The live
+comparison table counts detected and missed onsets, unavailable forecasts and false alarms per checkpoint.
+
+For a live Qtenv test, run `.\lab.cmd live --model persistence --warning checkpoint --checkpoint comparisons/RUN/winner.pt --port 8766`
+from PowerShell, replacing RUN with the training output directory name. Press Run in Qtenv and open
+http://localhost:8766. The transformer computes five-second onset risk on CUDA from the 128 most recent
+measurements, including the preparation history. The speed panel uses persistence. The risk panel and
+incident timeline show the selected transformer's warnings. Export run.json for the checkpoint hash,
+individual scores, availability times and incident results. Use the same seed and cause for each
+candidate. Pass `--save-all` during gpu-select training to retain small-v1.pt, large-v1.pt and xl-v1.pt.
+
 In the project directory on Windows with WSL, run:
 
 ```powershell

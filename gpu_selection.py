@@ -12,6 +12,43 @@ from lab_data import METRICS, load_manifest, dump
 from risk_protocol import samples
 
 SIZES = {"small-v1": (128, 3), "large-v1": (768, 12), "xl-v1": (1024, 16)}
+VERSIONS = (*SIZES, "gru-v1", "tcn-v1")
+
+
+class LinkGRU(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.encoder = nn.GRU(2 * len(METRICS), 128, num_layers=2,
+                              batch_first=True, dropout=.1)
+        self.output = nn.Linear(128, 1)
+
+    def forward(self, history):
+        _, hidden = self.encoder(history)
+        return self.output(hidden[-1]).flatten()
+
+
+class LinkTCN(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.input = nn.Conv1d(2 * len(METRICS), 64, 1)
+        self.layers = nn.ModuleList(nn.Conv1d(64, 64, 3, dilation=d)
+                                    for d in (1, 2, 4, 8, 16, 32, 64))
+        self.output = nn.Linear(64, 1)
+
+    def forward(self, history):
+        x = self.input(history.transpose(1, 2))
+        for layer in self.layers:
+            padded = nn.functional.pad(x, (2 * layer.dilation[0], 0))
+            x = x + layer(padded).relu()
+        return self.output(x[:, :, -1]).flatten()
+
+
+def build_model(version):
+    if version == "gru-v1":
+        return LinkGRU()
+    if version == "tcn-v1":
+        return LinkTCN()
+    return LinkTransformer(version)
 
 
 class LinkTransformer(nn.Module):
@@ -30,6 +67,27 @@ class LinkTransformer(nn.Module):
         for layer in self.layers:
             x = layer(x)
         return self.output(x[:, -1]).flatten()
+
+
+class LiveTransformer:
+    def __init__(self,path,device):
+        state=torch.load(path,map_location='cpu',weights_only=True)
+        if state['channels']!=METRICS: raise ValueError('Telemetry schema mismatch')
+        self.device=device
+        self.model=build_model(state['version'])
+        self.model.load_state_dict(state['state'])
+        self.model.to(device).eval()
+        self.mean,self.scale=state['mean'],state['scale']
+        self.threshold=state['threshold']
+        with Path(path).open('rb') as f: digest=hashlib.file_digest(f,'sha256').hexdigest()
+        self.artifact=dict(kind=state['version'],device=device,checkpoint_sha256=digest)
+
+    @torch.inference_mode()
+    def __call__(self,history):
+        x=torch.tensor(np.asarray([r[1:] for r in history],dtype=np.float32))
+        normalized=((x-self.mean)/self.scale).nan_to_num().clamp(-12,12)
+        batch=torch.cat([normalized,x.isnan().float()],dim=-1).unsqueeze(0)
+        return self.model(batch.to(self.device)).sigmoid().item()
 
 
 def dataset(runs, split):
@@ -65,8 +123,9 @@ def score(model, data, batch, device):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('manifest', nargs='?', default='examples/demo/manifest.json')
-    parser.add_argument('--models', nargs='+', choices=SIZES, default=list(SIZES))
+    parser.add_argument('--models', nargs='+', choices=VERSIONS, default=list(VERSIONS))
     parser.add_argument('--epochs', type=int, default=3)
+    parser.add_argument('--save-all',action='store_true',help='Keep every trained version for live testing')
     parser.add_argument('--batch', type=int, default=16)
     parser.add_argument('--device', choices=['cuda','cpu'], default='cuda')
     parser.add_argument('--output', type=Path, default=None)
@@ -82,7 +141,7 @@ def main():
         if checkpoint['channels'] != METRICS: raise ValueError('Telemetry schema mismatch')
         x,y=dataset(runs,'test')
         normalized=((x-checkpoint['mean'])/checkpoint['scale']).nan_to_num().clamp(-12,12)
-        model=LinkTransformer(checkpoint['version']).to(args.device)
+        model=build_model(checkpoint['version']).to(args.device)
         model.load_state_dict(checkpoint['state'])
         result=score(model,(torch.cat([normalized,x.isnan().float()],dim=-1),y),args.batch,args.device)
         dump(out/'evaluation.json',dict(version=checkpoint['version'],test=result,
@@ -105,7 +164,7 @@ def main():
         model=optimizer=loss=logits=None
         try:
             if args.device=='cuda': torch.cuda.reset_peak_memory_stats()
-            model=LinkTransformer(version).to(args.device)
+            model=build_model(version).to(args.device)
             optimizer=torch.optim.AdamW(model.parameters(),lr=0.0001)
             criterion=nn.BCEWithLogitsLoss(pos_weight=((1-y).sum()/y.sum()).to(args.device))
             order=torch.Generator().manual_seed(42)
@@ -127,9 +186,11 @@ def main():
                      peak_mib=round(torch.cuda.max_memory_allocated()/2**20) if args.device=='cuda' else None)
             ranking=report['ranking']
             key=lambda r:(-r['validation']['f1'],r['validation']['false_warnings'],r['parameters'])
+            weights=dict(version=version,state=model.state_dict(),mean=mean,scale=scale,channels=METRICS,threshold=.5)
+            if args.save_all:
+                torch.save(weights,out/f'{version}.pt')
             if not ranking or key(row)<key(ranking[0]):
-                torch.save(dict(version=version,state=model.state_dict(),mean=mean,scale=scale,
-                                channels=METRICS,threshold=.5),out/'candidate.tmp')
+                torch.save(weights,out/'candidate.tmp')
                 (out/'candidate.tmp').replace(out/'winner.pt')
             ranking.append(row)
             ranking.sort(key=key)
@@ -143,7 +204,7 @@ def main():
     if not report['ranking']: raise SystemExit('No successful candidate')
     winner=report['ranking'][0]['version']
     checkpoint=torch.load(out/'winner.pt',map_location='cpu',weights_only=True)
-    model=LinkTransformer(winner)
+    model=build_model(winner)
     model.load_state_dict(checkpoint['state'])
     report['winner']=winner
     report['winner_test']=score(model.to(args.device),data['test'],args.batch,args.device)
