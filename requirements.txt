@@ -1,0 +1,5 @@
+# PyTorch is installed separately for CPU/CUDA by scripts/setup.sh.
+numpy==2.5.4
+tirex-2==0.5.0
+chronos-forecasting==2.3.2
+scikit-learn==1.9.1

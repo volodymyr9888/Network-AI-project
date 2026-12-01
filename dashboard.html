@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="sk">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network AI · Model laboratory</title>
+<style>
+:root{color-scheme:dark;font-family:Segoe UI,Arial,sans-serif;background:#080808;color:#f0f0f0}
+*{box-sizing:border-box}body{margin:0}main{max-width:1240px;margin:auto;padding:30px 24px}
+header,.panel-head,.toolbar,.legend{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:30px;margin:8px 0}h2{font-size:19px;margin:0}.muted,.detail,footer{color:#999999;line-height:1.6}.detail{font-size:13px}
+.badge,button,a.download,select{border:1px solid #363636;background:#191919;color:#f0f0f0;border-radius:9px;padding:10px 14px;font:inherit;font-size:13px}
+a.download{text-decoration:none}button{cursor:pointer}button:disabled{opacity:.4}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:24px 0}
+.card,.panel{background:#101010;border:1px solid #292929;border-radius:14px;padding:20px}.panel{margin:18px 0}.label{color:#999999;font-size:13px}.number{font-size:28px;margin:8px 0;font-variant-numeric:tabular-nums}
+.legend{justify-content:flex-start;font-size:12px}.legend span:before{content:'';display:inline-block;width:17px;height:3px;margin-right:6px;background:#f2f2f2;vertical-align:middle}.legend .prediction:before{background:#a3a3a3}.legend .future:before{background:#666666}
+svg{display:block;width:100%;height:auto;margin-top:14px}svg text{fill:#999999;font:12px Segoe UI,Arial}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:15px}td,th{padding:9px;border-bottom:1px solid #292929;text-align:right}td:first-child,th:first-child{text-align:left}th{color:#999999;font-weight:400}
+#status{margin:20px 0;color:#bdbdbd}#error{color:#eeeeee;white-space:pre-wrap}.lower{display:grid;grid-template-columns:1fr 1fr;gap:18px}.progress{height:5px;background:#292929;border-radius:5px}.progress div{height:100%;background:#f2f2f2}
+@media(max-width:750px){main{padding:18px 12px}.cards{grid-template-columns:repeat(2,1fr)}.lower{grid-template-columns:1fr}.panel{padding:14px}h1{font-size:24px}}
+summary{cursor:pointer;font-size:14px;font-weight:600;list-style:none;display:flex;justify-content:space-between;gap:20px}summary:after{content:'+';color:#888}details[open]>summary:after{content:'−'}details[open]>summary{margin-bottom:18px}.command{margin-top:16px;border-top:1px solid #292929;padding-top:14px}.command summary{font-size:12px;color:#999;font-weight:400}pre{font:12px/1.7 Consolas,monospace;color:#ccc}input[type=number]{background:#181818;border:1px solid #363636;color:#eee;border-radius:6px;padding:8px}input{accent-color:#aaa}button:hover,a.download:hover{background:#252525;border-color:#666}button:focus-visible,select:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #ccc;outline-offset:3px}.panel{border-radius:10px}.card{border-radius:10px}.cards{gap:10px;margin:20px 0}h1{font-size:34px;letter-spacing:-1px}h2{font-size:16px}#status{font-size:12px;margin:10px 0}.legend .prediction:before{height:0;border-top:2px dashed #a3a3a3}.legend .future:before{height:0;border-top:2px dotted #777}label{font-size:12px;color:#aaa}details table{display:block;overflow-x:auto}#onset-warning{font-size:14px}.toolbar{gap:12px}#error:empty{display:none}#error:not(:empty){border:1px solid #777;padding:12px}footer{font-size:11px;margin:24px 0}</style>
+<main>
+<header><div><div class="detail">SIMU5G / LIVE LAB</div><h1>Network AI</h1></div><div class="badge" id="mode">Lokálne · CPU</div></header>
+<div class="cards">
+<div class="card"><div class="label">Príjem</div><div class="number" id="actual">—</div><div class="detail">kbit/s · prijaté telefónom</div></div>
+<div class="card"><div class="label">Predikcia +1 s</div><div class="number" id="next">—</div><div class="detail" id="next-time">kbit/s · predikcia modelu</div></div>
+<div class="card"><div class="label">Výpočet</div><div class="number" id="latency">—</div><div class="detail" id="p95">ms</div><div class="detail" id="gpu-memory"></div></div>
+<div class="card"><div class="label">Chyba MAE</div><div class="number" id="mae">—</div><div class="detail" id="baseline">kbit/s · čakáme na merania</div></div>
+</div>
+<div class="toolbar"><div>
+<button data-action="start">Spustiť</button> <button data-action="pause">Pozastaviť</button>
+<button data-action="prefill">Načítať 127 hodnôt</button> <button data-action="reset">Od začiatku</button>
+</div><div><a class="download" href="/predictions.csv" download="predikcie.csv">Predikcie CSV</a> <a class="download" href="/telemetry.csv" download="merania.csv">Merania CSV</a></div></div>
+<p class="detail" id="live-progress"></p><div id="status" role="status">Načítava sa model…</div><div id="error" role="alert"></div>
+<section class="panel"><h2>AI · riziko zhoršenia v nasledujúcich 5 s</h2><p id="onset-warning" role="status">Čakáme na telemetriu.</p><p id="onset-score" class="detail"></p><svg id="risk-chart" viewBox="0 0 1100 200" role="img" aria-label="Riziko z telemetrie, prah a začiatky problémov"></svg><p class="detail">Skóre 0–1 · prerušovaná čiara = prah · zvislé čiary = skutočné začiatky. Skóre nie je kalibrovaná pravdepodobnosť.</p><details><summary>Vstupy telemetrickej AI</summary><p id="risk-inputs" class="detail"></p></details></section><section class="panel"><h2>Modely · ďalší beh</h2>
+<div class="toolbar"><label>Predikcia rýchlosti <select id="launch-model"><option value="tirex">TiRex-2</option><option value="chronos">Chronos-2</option><option value="bolt-tiny">Chronos-Bolt Tiny</option><option value="bolt-small">Chronos-Bolt Small</option><option value="bolt-base">Chronos-Bolt Base · 205M</option><option value="t5-large">Chronos-T5 Large · 710M</option><option value="persistence">Posledná hodnota (baseline)</option></select></label>
+<label>Zariadenie <select id="launch-device"><option value="cpu">CPU</option><option value="cuda">NVIDIA GPU · CUDA</option></select></label>
+<label>Scenár <select id="launch-cause"><option value="interference">Rádiové rušenie</option><option value="power">Pokles výkonu</option><option value="load">Zvýšený tok</option></select></label>
+<label>AI z telemetrie <select id="launch-warning"><option value="none">Vypnuté</option><option value="forest" selected>Random forest · telemetria</option><option value="logistic">Logistická regresia</option></select></label></div>
+
+<details class="command"><summary>Príkaz na spustenie · vyžaduje nový beh</summary><label>Terminál <select id="launch-shell"><option value="windows">PowerShell · Windows</option><option value="linux">WSL / Linux</option></select></label><p class="detail">Spustiť v priečinku projektu.</p><p class="detail" id="model-note"></p><pre id="launch-command" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><button id="copy-command">Kopírovať</button></details>
+
+</section><section class="panel">
+<div class="panel-head"><h2>Rýchlosť siete</h2><label class="detail">Horizont predikcie <select id="horizon"><option value="1">+1 s</option><option value="3">+3 s</option><option value="5">+5 s</option></select></label></div>
+
+<div class="legend"><span>Skutočné merania</span><span class="prediction">Včasná AI</span><span class="future">Budúce body poslednej AI</span></div>
+<label class="detail"><input type="checkbox" id="show-late" checked> Oneskorené</label>
+<label class="detail"><input type="checkbox" id="show-baseline"> Baseline</label>
+<svg id="overview" viewBox="0 0 1100 340" role="img" aria-label="Porovnanie skutočnej rýchlosti siete a predikcie umelej inteligencie"></svg>
+<div class="progress"><div id="progress" style="width:0%"></div></div><p class="detail" id="time"></p>
+</section><section class="panel"><div class="panel-head"><h2>Predpovedané zhoršenia</h2><label>Vyhodnotiť <select id="incident-source"><option value="telemetry">AI z telemetrie</option><option value="speed">Model rýchlosti</option></select></label></div><div class="cards incident-counts"><div><div class="label">✓ Predpovedané</div><div class="number" id="incident-hit">0</div></div><div><div class="label">× Zmeškané</div><div class="number" id="incident-miss">0</div></div><div><div class="label">! Falošné varovania</div><div class="number" id="incident-false">0</div></div><div><div class="label">— Bez včasného odhadu</div><div class="number" id="incident-unavailable">0</div></div></div><svg id="incident-timeline" viewBox="0 0 1100 85" role="img" aria-label="Predpovedané a zmeškané začiatky problémov"></svg><div style="overflow:auto"><table><thead><tr><th>Začiatok</th><th>Spojenie</th><th>Výsledok</th><th>Predstih</th></tr></thead><tbody id="incident-results"></tbody></table></div><p class="detail" id="incident-note">Pokles pod 50 % aspoň 2 s · varovanie 1–5 s vopred · iba po zdravom kontexte.</p></section><details class="panel"><summary>Zásahy a incidenty</summary>
+
+
+<p class="detail">Príčina zo simulátora · nie diagnóza AI.</p><div class="badge" id="radio-state">Čakáme na stav rádiového spojenia</div>
+<div class="toolbar" style="margin-top:16px">
+<label>Príčina <select id="cause"><option value="external_radio_interference">Rušenie na rovnakej frekvencii</option><option value="transmitter_power_drop">Pokles výkonu vysielača gnb</option><option value="offered_load">Zvýšenie odoslaného toku</option></select></label><label>Intenzita, % <input id="interference-load" type="number" min="0" max="100" value="95" style="width:80px"></label>
+<label>Trvanie, s simulácie <input id="interference-duration" type="number" min="1" max="180" value="10" style="width:80px"></label>
+<button id="apply-interference">Použiť</button><button id="stop-interference">Vypnúť</button><button id="auto-interference">Automaticky</button>
+</div><p class="detail" id="command-status">Zmena sa aplikuje pri nasledujúcej sekundovej hranici. Pri pauze v Qtenv čaká na pokračovanie.</p>
+<a class="download" href="/run.json" download="run.json">Beh JSON</a> <a class="download" href="/events.json" download="udalosti.json">Udalosti JSON</a>
+<div style="overflow-x:auto"><table><thead><tr><th>Vplyv simulátora</th><th>Od – do, s</th><th>Nastavenie</th><th>Miesto</th></tr></thead><tbody id="event-rows"></tbody></table></div>
+<h2 style="margin-top:22px">Odhad rýchlosti pri prvom poklese</h2>
+<div style="overflow-x:auto"><table><thead><tr><th>Začiatok – koniec</th><th>Fakt pri začiatku, kbit/s</th><th>Včasná AI predikcia, kbit/s</th><th>Vyhodnotenie</th></tr></thead><tbody id="degradation-rows"></tbody></table></div>
+
+<p class="detail">Začiatky: posledný včasný odhad. Nasledujúca tabuľka hodnotí jednotlivé sekundy.</p><h2>Varovania podľa horizontu</h2>
+<table><thead><tr><th>Horizont</th><th>Správne varovania</th><th>Falošné varovania</th><th>Zmeškané zhoršenia</th><th>Správne bez varovania</th></tr></thead><tbody id="alert-scores"></tbody></table>
+
+</details><details class="panel"><summary>Detail · 60 sekúnd</summary>
+<div class="panel-head"><label class="detail">Mierka <select id="scale"><option value="detail">Automatický detail</option><option value="zero">Od nuly</option></select></label></div>
+<svg id="chart" viewBox="0 0 1100 340" role="img" aria-label="Detail meraní a predikcie rýchlosti"></svg>
+
+</details><details class="panel"><summary>Presnosť modelu</summary>
+
+<div style="overflow-x:auto"><table><thead><tr><th>Horizont</th><th>Včas / vyhodnotené</th><th>AI · všetky</th><th>Posledná hodnota · všetky</th><th>AI · včas</th><th>Posledná hodnota · včas</th><th>Zlepšenie · včas</th></tr></thead><tbody id="horizon-scores"></tbody></table></div>
+
+</details><details class="panel"><summary>Telemetria spojenia</summary><table><tbody id="metrics"></tbody></table></details><details class="panel"><summary>Predikované hodnoty</summary><table><thead><tr><th>Čas</th><th>AI, kbit/s</th><th>Skutočnosť, kbit/s</th></tr></thead><tbody id="rows"></tbody></table><p class="detail" id="score"></p></details><details class="panel"><summary>Kontext modelu</summary><p id="context" class="muted"></p><p id="features" class="detail"></p></details><footer id="footer">Zdroj · Simu5G · kbit/s = bit/s ÷ 1000</footer>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+const fmt=v=>v==null||!Number.isFinite(v)?'—':v.toLocaleString('sk-SK',{maximumFractionDigits:2});
+const causes={external_radio_interference:'Rušenie na rovnakej frekvencii',transmitter_power_drop:'Pokles výkonu vysielača',offered_load:'Zvýšený odoslaný tok',unknown:'Neznáma príčina'};
+const setting=e=>e.cause==='transmitter_power_drop'?'-'+fmt(e.severity*40)+' dB':e.cause==='offered_load'?fmt(1+19*e.severity)+'× tok':fmt(e.load_last*100)+' % RB';
+let state=null,launchInitialized=false;
+function chart(id,s,detail){
+  const observed=s.observed.filter(p=>s.prepared_history?p[0]>0:p[0]>=0);
+  const now=observed.at(-1)?.[0]??0;
+  const from=detail?Math.max(0,now-60):0, to=Math.max(detail?20:180,now+5);
+  const horizon=Number(el('horizon').value);
+  const actual=observed.filter(p=>p[0]>=from).map(([t,v])=>[t,v/1000]);
+  const predictions=s.forecasts.map(f=>({t:f.issued_at+horizon,v:f.values[horizon-1]/1000,
+    baseline:f.baseline/1000,timely:f.available_at_s!=null&&f.available_at_s<f.issued_at+horizon}))
+    .filter(p=>p.t>=from&&p.t<=now);
+  const past=predictions.map(p=>[p.t,p.v]);
+  const latest=s.forecasts.at(-1);
+  const anchor=latest?s.observed.find(p=>p[0]===latest.issued_at):null;
+  const future=latest?latest.values.map((v,i)=>[latest.issued_at+i+1,v/1000]).filter(p=>p[0]>now):[];
+  const baseline=el('show-baseline').checked?predictions.map(p=>[p.t,p.baseline]):[];
+  const values=[...actual,...past,...future,...baseline].map(p=>p[1]);
+  const min=values.length?Math.min(...values):0,max=values.length?Math.max(...values):1;
+  const margin=Math.max((max-min)*.15,Math.abs(max)*.005,1);
+  const low=detail&&el('scale').value==='detail'?Math.min(min-margin,min):Math.min(0,min);
+  const high=Math.max(low+1,max+margin);
+  const x=t=>80+(t-from)/(to-from)*990,y=v=>285-(v-low)/(high-low)*250;
+  let svg='';
+  for(const e of s.interference_events||[]){
+    if(e.start_s>=from&&e.start_s<=now&&e.start_s>0)svg+='<line x1="'+x(e.start_s)+'" x2="'+x(e.start_s)+'" y1="35" y2="285" stroke="#707070" stroke-opacity=".3"><title>'+e.start_s+' s: '+(causes[e.cause]||'Udalosť')+'</title></line>';
+  }
+  for(let i=0;i<=4;i++){const v=low+(high-low)*i/4;svg+='<line x1="80" x2="1070" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#292929"/><text x="70" y="'+(y(v)+4)+'" text-anchor="end">'+fmt(v)+'</text>';}
+  for(let i=0;i<=6;i++){const t=from+(to-from)*i/6;svg+='<text x="'+x(t)+'" y="310" text-anchor="middle">'+Math.round(t)+'</text>';}
+  const line=(points,color,dash='')=>points.length?'<polyline fill="none" stroke="'+color+'" stroke-width="2.5" stroke-dasharray="'+dash+'" points="'+points.map(([t,v])=>x(t)+','+y(v)).join(' ')+'"/>':'';
+  svg+=line(actual,'#f2f2f2')+line(baseline,'#cccccc','2 5');
+  let previous=null;
+  for(const p of predictions){
+    if(p.timely){
+      if(previous?.timely&&p.t-previous.t===1)svg+=line([[previous.t,previous.v],[p.t,p.v]],'#a3a3a3','5 3');
+      svg+='<circle cx="'+x(p.t)+'" cy="'+y(p.v)+'" r="2.8" fill="#a3a3a3"/>';
+    }else if(el('show-late').checked)svg+='<circle cx="'+x(p.t)+'" cy="'+y(p.v)+'" r="2.5" fill="#777777"/>';
+    previous=p;
+  }
+  svg+=line(future,'#666666','7 5');
+  for(const p of future)svg+='<circle cx="'+x(p[0])+'" cy="'+y(p[1])+'" r="2.5" fill="#666666"/>';
+  svg+='<text x="80" y="18">kbit/s</text><text x="1070" y="334" text-anchor="end">Čas simulácie, s</text>';
+  if(!actual.length)svg+='<text x="550" y="150" text-anchor="middle">Čakáme na merania simulácie</text>';
+  el(id).innerHTML=svg;
+}
+const labels={
+ sent_bps:'Odoslaný tok, bit/s',sinr_db:'SINR, dB',bler_first:'Podiel chýb prvej HARQ skúšky',
+ harq_error_rate:'Podiel chýb všetkých HARQ skúšok',harq_attempts:'HARQ skúšky na úspešne doručený blok',
+ mac_loss_rate:'Podiel definitívne stratených MAC blokov',cqi:'CQI',allocated_rb:'Pridelené RB na udalosť plánovača',
+ delay_ms:'Oneskorenie UDP, ms',jitter_ms:'Zmena oneskorenia susedných paketov, ms',
+ modulation_bits:'Modulácia, bity/symbol',code_rate:'Kódový pomer',rlc_queue_bytes:'Front RLC základňovej stanice, bajty',
+ deadline_missed_packets:'Pakety po lehote doručenia 1 s',delivered_packets:'Doručené pakety za sekundu',
+ pending_packets:'Pakety na ceste pred uplynutím lehoty'
+};
+function renderIncidents(summary){
+ if(summary==null){el('incident-timeline').innerHTML='';for(const id of ['incident-hit','incident-miss','incident-false','incident-unavailable'])el(id).textContent='—';el('incident-results').innerHTML='<tr><td colspan="4">Pre tento zdroj nie sú výsledky. Zapnite telemetrickú AI pre nový beh alebo vyberte model rýchlosti.</td></tr>';return;}
+ const q=summary||{events:[],detected:0,missed:0,unavailable:0,false_alarms:[],pending:0};
+ for(const [id,value] of [['incident-hit',q.detected],['incident-miss',q.missed],['incident-false',q.false_alarms.length],['incident-unavailable',q.unavailable]])el(id).textContent=value;
+ const names={predicted:'✓ Predpovedané',missed:'× Nepredpovedané',unavailable:'— Chýba včasný odhad'}, symbols={predicted:'✓',missed:'×',unavailable:'—'};
+ el('incident-results').innerHTML=q.events.map(e=>'<tr><td>'+e.start_s+' s</td><td>gnb → ue[0]</td><td>'+names[e.status]+'</td><td>'+(e.lead_s==null?'—':fmt(e.lead_s)+' s')+'</td></tr>').join('')||'<tr><td colspan="4">Zatiaľ bez potvrdeného problému.</td></tr>';
+ const x=t=>30+t/180*1040;
+ let svg='<line x1="30" x2="1070" y1="35" y2="35" stroke="#555"/>';
+ for(const t of [0,30,60,90,120,150,180])svg+='<text x="'+x(t)+'" y="80" text-anchor="middle">'+t+' s</text>';
+ for(const e of q.events)svg+='<circle cx="'+x(e.start_s)+'" cy="35" r="12" fill="#171717" stroke="#aaa"/><text x="'+x(e.start_s)+'" y="40" text-anchor="middle" style="fill:#fff;font-size:17px">'+symbols[e.status]+'<title>'+e.start_s+' s · '+names[e.status]+'</title></text>';
+ for(const a of q.false_alarms)svg+='<rect x="'+x(a.start_s)+'" y="55" width="'+Math.max(4,x(a.end_s+1)-x(a.start_s))+'" height="5" fill="#999"><title>Falošné varovanie: '+a.start_s+'–'+a.end_s+' s</title></rect>';
+ el('incident-timeline').innerHTML=svg;
+ el('incident-note').textContent='Pokles pod 50 % aspoň 2 s · varovanie 1–5 s vopred · iba po zdravom kontexte.'+(q.pending?' Čaká na vyhodnotenie: '+q.pending+'.':'');
+}
+function renderRisk(s){
+ const records=s.warning_records||[],latest=records.at(-1),threshold=s.warning_model?.threshold;
+ const x=t=>50+t/180*1020,y=v=>165-v*130;
+ let svg='<path d="M50 35V165H1070" stroke="#555" fill="none"/>';
+ for(const v of [0,.5,1])svg+='<text x="35" y="'+(y(v)+4)+'" text-anchor="end">'+v+'</text>';
+ for(const t of [0,30,60,90,120,150,180])svg+='<text x="'+x(t)+'" y="190" text-anchor="middle">'+t+' s</text>';
+ if(threshold!=null)svg+='<path d="M50 '+y(threshold)+'H1070" stroke="#aaa" stroke-dasharray="5 5"/>';
+ let path='',prev=null;
+ for(const r of records){path+=(prev!=null&&r.issued_at===prev+1?'L':'M')+x(r.issued_at)+' '+y(r.score);prev=r.issued_at;}
+ svg+='<path d="'+path+'" stroke="#fff" stroke-width="2" fill="none"/>';
+ for(const e of s.telemetry_incidents?.events||[])svg+='<path d="M'+x(e.start_s)+' 30V170" stroke="#777"><title>Začiatok problému: '+e.start_s+' s</title></path>';
+ for(const r of records.filter(r=>r.alarm))svg+='<circle cx="'+x(r.issued_at)+'" cy="'+y(r.score)+'" r="2.5" fill="#fff"><title>Varovanie: '+r.issued_at+' s; dostupné: '+r.available_at_s+' s</title></circle>';
+ el('risk-chart').innerHTML=svg;
+ const inputs=latest?.telemetry;
+ el('risk-inputs').textContent=inputs?'Model: '+s.warning_model.kind+' · CPU · posledných '+inputs.window_seconds+' s: posledná hodnota, priemer, smerodajná odchýlka, trend, zmena a chýbajúce údaje. Dostupné: '+inputs.available.map(n=>labels[n]||n).join('; ')+'. Chýbajúce: '+(inputs.missing.join(', ')||'žiadne')+'. Bez budúcich zásahov simulátora.':'Vstupy sa zobrazia pri prvom vyhodnotení. Model potrebuje zdravý kontext pred začiatkom problému.';
+}
+function render(s){
+  state=s;const f=s.forecasts.at(-1),actual=new Map(s.observed);
+  if(!launchInitialized&&s.model_metadata?.model){el('launch-model').value=s.model_metadata.model;el('launch-device').value=s.model_metadata.device;el('launch-warning').value=s.warning_model?.kind||'none';launchInitialized=true;launchCommand();}
+  renderIncidents(el('incident-source').value==='speed'?s.incident_summary:s.telemetry_incidents);
+  renderRisk(s);
+  const mem=f?.gpu_memory;
+  el('gpu-memory').textContent=mem?'VRAM '+fmt(mem.allocated_mb)+' / '+fmt(mem.total_mb)+' MB · špička '+fmt(mem.peak_mb)+' MB':'';
+  const w=s.warning_records?.at(-1);
+  const ws=s.warning_scores;
+  el('onset-score').textContent=ws?'Zachytené '+ws.detected_events+'/'+ws.events+' · falošné epizódy '+ws.false_alarm_episodes+' / '+ws.fp+' s · presnosť varovaní '+fmt(ws.precision==null?null:ws.precision*100)+' % · priemerný predstih '+(ws.mean_lead_s==null?'—':ws.mean_lead_s.toFixed(2)+' s'):'';
+  el('onset-warning').textContent=!s.warning_model?'Telemetrická AI je vypnutá. Pre nový beh vyberte Random forest.':w&&w.issued_at===s.count?s.warning_model.kind+' · '+(w.alarm?'VAROVANIE: riziko začiatku zhoršenia v nasledujúcich 5 s':'Bez varovania')+' · skóre '+w.score.toFixed(3)+' / prah '+s.warning_model.threshold.toFixed(2)+' · '+w.latency_ms.toFixed(1)+' ms':'Čaká sa na zdravý kontext.';
+  el('mode').textContent=(s.model_metadata?.model||'Model')+' · '+(s.model_metadata?.device||'načítavanie')+' · '+(s.live?'Simu5G live':'CSV replay');
+  document.querySelectorAll('[data-action]').forEach(b=>{b.hidden=s.live;b.disabled=!s.ready||!!s.error;});
+  el('actual').textContent=fmt(s.prepared_history&&s.count===0?null:s.observed.at(-1)?.[1]/1000);
+  el('next').textContent=fmt(f?.values[0]/1000);
+  el('next-time').textContent=f?'t = '+(f.issued_at+1)+' s · kbit/s':'kbit/s · predikcia modelu';
+  el('latency').textContent=fmt(f?.latency_ms);
+  el('p95').textContent='ms · p95 '+fmt(s.p95_ms)+' ms';
+  el('mae').textContent=fmt(s.mae==null?null:s.mae/1000);
+  el('baseline').textContent='kbit/s · baseline '+fmt(s.baseline_mae==null?null:s.baseline_mae/1000);
+  el('time').textContent=s.count+' meraní aktuálneho behu · '+s.forecasts.length+' predikcií';
+  el('progress').style.width=Math.min(100,(s.count+(s.prepared_history||0))/128*100)+'%';
+  el('status').textContent=s.error?'Spracovanie sa zastavilo':!s.ready?'Načítava sa a zahrieva model…':s.prepared_history&&!f?'Pripravuje sa história z úvodnej simulácie…':s.live&&s.count===0?(f?'Prvá predikcia je pripravená. Spustite Run v Qtenv.':'Spustite Run v Qtenv.'):s.busy?'Model počíta predikciu…':s.count<128&&!s.prepared_history?'Zbierame kontext: '+(128-s.count)+' meraní do prvej predikcie.':'Posledné prijaté meranie: '+s.count+' s';
+  el('error').textContent=s.error||s.prediction_error||s.telemetry_warning||'';
+  el('live-progress').textContent=s.live
+    ? 'Sieť '+s.count+' s · AI '+(f?f.issued_at+' s':'—')+
+      ' · odstup '+(s.prediction_lag_s??'—')+' s · preskočené '+(s.skipped_predictions??0)
+    : '';
+  if(s.live&&s.count>=180&&!s.busy&&!s.error)el('status').textContent='Beh dokončený · '+s.count+' meraní';
+  if(s.prediction_error)el('status').textContent='Predikcia zlyhala. Príjem meraní pokračuje.';
+  el('context').textContent=s.prepared_history?'Model začína so 128 meraniami zo samostatného prípravného behu pri slabom rušení. História má časy −127 až 0 s. Qtenv spúšťa nový beh od 0 s.':'Každá predikcia používa posledných 128 dostupných meraní.';
+  el('features').textContent=f?.feature_names?'Použité doplnkové ukazovatele: '+f.feature_names.length+' + história rýchlosti príjmu.':'Čakáme na prvú predikciu.';
+  el('rows').innerHTML=f?f.values.map((v,i)=>{const t=f.issued_at+i+1;return '<tr><td>'+t+' s</td><td>'+fmt(v/1000)+'</td><td>'+(actual.has(t)?fmt(actual.get(t)/1000):'Čakáme')+'</td></tr>';}).join(''):'<tr><td colspan="3">Čakáme na predikciu</td></tr>';
+  el('score').textContent='Vyhodnotené dvojice predikcia–meranie: '+s.scored+'. RMSE: '+fmt(s.rmse==null?null:s.rmse/1000)+' kbit/s.';
+  el('metrics').innerHTML=Object.entries(labels).map(([key,label])=>'<tr><td>'+label+'</td><td>'+fmt(s.line_metrics?.[key])+'</td></tr>').join('');
+  el('footer').textContent='Zdroj · Simu5G · '+s.scenario+' · kbit/s = bit/s ÷ 1000';
+  const phases={baseline:'Základné rušenie',ramp_up:'Postupné zosilnenie',high:'Silné rušenie',recovery:'Postupné oslabenie',burst:'Krátky silný impulz',manual:'Ručné nastavenie'};
+  const events=s.interference_events||[],episodes=s.degradation_events||[];
+  const current=events.at(-1),episode=episodes.at(-1);
+  const openEnd=s.count>=180?'180 (koniec behu)':'prebieha';
+  el('radio-state').textContent=(current?.location||'gnb → ue[0]')+' · '+
+    (episode&&episode.end_s==null?'zhoršený príjem':'príjem nad prahom alebo bez merania')+
+    (current?' · '+causes[current.cause]+' · '+setting(current):'');
+  for(const id of ['apply-interference','stop-interference','auto-interference'])el(id).disabled=!s.controls_enabled;
+  if(s.requested_command_id>0)el('command-status').textContent=current&&current.command_id>=s.requested_command_id
+    ?'Simulátor potvrdil požiadavku č. '+s.requested_command_id+'.'
+    :'Požiadavka č. '+s.requested_command_id+' čaká na ďalší krok Qtenv.';
+  el('event-rows').innerHTML=events.map(e=>'<tr><td>'+causes[e.cause]+' · '+phases[e.phase]+'</td><td>'+e.start_s+' – '+(e.end_s??openEnd)+'</td><td>'+setting(e)+'</td><td>'+e.location+'</td></tr>').join('')||'<tr><td colspan="4">Čakáme na udalosti simulátora.</td></tr>';
+  el('degradation-rows').innerHTML=episodes.map(e=>'<tr><td>'+e.start_s+' – '+(e.end_s??openEnd)+'<br><small>'+(causes[e.cause]||'Neznáma príčina')+' · '+e.location+'</small></td><td>'+fmt(e.actual_bps/1000)+'</td><td>'+fmt(e.predicted_bps==null?null:e.predicted_bps/1000)+'</td><td>'+(e.predicted_bps==null?'Bez včasnej predikcie':e.warning_threshold_bps==null?'Bez známeho prahu':e.warned?'Varovanie '+e.lead_s+' s pred meraním':'Pokles nepredpovedaný')+'</td></tr>').join('')||'<tr><td colspan="4">Zatiaľ bez poklesu pod prah.</td></tr>';
+  el('horizon-scores').innerHTML=(s.horizon_scores||[]).map(r=>'<tr><td>+'+r.horizon+' s</td><td>'+r.timely_count+' / '+r.count+'</td><td>'+fmt(r.all_mae==null?null:r.all_mae/1000)+'</td><td>'+fmt(r.all_baseline_mae==null?null:r.all_baseline_mae/1000)+'</td><td>'+fmt(r.timely_mae==null?null:r.timely_mae/1000)+'</td><td>'+fmt(r.timely_baseline_mae==null?null:r.timely_baseline_mae/1000)+'</td><td>'+fmt(r.skill_percent)+' %</td></tr>').join('');
+  chart('overview',s,false);chart('chart',s,true);
+  el('alert-scores').innerHTML=(s.alert_scores||[]).map(r=>'<tr><td>+'+r.horizon+' s</td><td>'+r.tp+'</td><td>'+r.fp+'</td><td>'+r.fn+'</td><td>'+r.tn+'</td></tr>').join('');
+}
+async function poll(){try{const r=await fetch('/api/state');if(!r.ok)throw Error('Server nie je dostupný');render(await r.json());}catch(e){el('error').textContent='Spojenie so serverom sa prerušilo. '+e.message;}setTimeout(poll,500);}
+document.querySelectorAll('[data-action]').forEach(b=>b.onclick=async()=>{try{const r=await fetch('/api/'+b.dataset.action,{method:'POST',headers:{'Content-Type':'application/json'}});if(!r.ok)throw Error('Príkaz sa nepodarilo vykonať');}catch(e){el('error').textContent=e.message;}});
+for(const id of ['horizon','scale','show-late','show-baseline'])el(id).onchange=()=>{if(state)render(state);};
+async function interference(mode,off=false){
+  try{
+    const load=off?0:Number(el('interference-load').value)/100;
+    const duration=Number(el('interference-duration').value);
+    const response=await fetch('/api/interference',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({run_id:state?.run_id,mode,load,duration,cause:el('cause').value})});
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error||'Požiadavka zlyhala');
+    el('command-status').textContent='Odoslaná požiadavka č. '+result.command_id+'. Čakáme na potvrdenie simulátora.';
+  }catch(error){el('command-status').textContent=error.message;}
+}
+el('apply-interference').onclick=()=>interference('manual');
+el('stop-interference').onclick=()=>interference('manual',true);
+el('auto-interference').onclick=()=>interference('auto');
+function launchCommand(){const selected=el('launch-model').value;const bolt=selected.startsWith('bolt-')||selected==='t5-large';el('model-note').textContent=bolt?(selected==='t5-large'?'710M · FP16 na GPU · 20 trajektórií · iba história rýchlosti.':'Bolt · iba história rýchlosti. Prvé spustenie stiahne váhy.'):'TiRex / Chronos-2 podporujú aj minulú telemetriu. GPU zrýchľuje výpočet.';el('launch-command').textContent=(el('launch-shell').value==='windows'?'.\\lab.cmd':'bash lab.sh')+' live --model '+el('launch-model').value+' --device '+el('launch-device').value+' --cause '+el('launch-cause').value+' --warning '+el('launch-warning').value+' --port '+(location.port||8766);}
+for(const id of ['launch-model','launch-device','launch-cause','launch-warning','launch-shell'])el(id).onchange=()=>{launchInitialized=true;el('copy-command').textContent='Kopírovať';launchCommand();};
+el('copy-command').onclick=async()=>{try{await navigator.clipboard.writeText(el('launch-command').textContent);el('copy-command').textContent='Skopírované';}catch{el('copy-command').textContent='Označte a skopírujte príkaz';}};
+el('incident-source').onchange=()=>{if(state)render(state);};
+launchCommand();
+poll();
+</script>
+</html>

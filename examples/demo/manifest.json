@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "source": "Simu5G",
+  "runs": [
+    {
+      "path": "run-00.json",
+      "seed": 200,
+      "split": "train",
+      "sha256": "fcda4cb902de4429925fded40306be41937e2558ac8e21bcee0e27a7b62019e9"
+    },
+    {
+      "path": "run-01.json",
+      "seed": 201,
+      "split": "train",
+      "sha256": "794dd7cc604e7f5ea1460153011f8d5afa6e3e900e0c5399f51ccd225d84b4a6"
+    },
+    {
+      "path": "run-02.json",
+      "seed": 202,
+      "split": "train",
+      "sha256": "2a69d61d370f40bb2405e7f9d16705af3a222b64d99f0bea2bcc0b391376d25d"
+    },
+    {
+      "path": "run-03.json",
+      "seed": 203,
+      "split": "train",
+      "sha256": "ef3ad24bdd2ac54384e6bb53f5013b3f7efed7b06c3149cb8f196fbfd8ee042b"
+    },
+    {
+      "path": "run-04.json",
+      "seed": 204,
+      "split": "train",
+      "sha256": "ba7e95aefbc9e53d4848eec63e92483e4967d457078a89429c97638b3c889ca5"
+    },
+    {
+      "path": "run-05.json",
+      "seed": 205,
+      "split": "train",
+      "sha256": "73e9ee8df49784019bd854b306cd589931b7f45a46587f9ddbfcd9192da8469e"
+    },
+    {
+      "path": "run-06.json",
+      "seed": 206,
+      "split": "validation",
+      "sha256": "07d013155df1719eae5fc132cb5572b13aad0ce819992f3dc2bbaa0692e6dac3"
+    },
+    {
+      "path": "run-07.json",
+      "seed": 207,
+      "split": "validation",
+      "sha256": "564751a9a9ba4c14a9c41e25462124c04f6a796f6e9f295900419325b730834e"
+    },
+    {
+      "path": "run-08.json",
+      "seed": 208,
+      "split": "validation",
+      "sha256": "8feaf1aed8125e02e69eeca06a5a983a698099f34ba59515700c6aad1ff1c3b5"
+    },
+    {
+      "path": "run-09.json",
+      "seed": 209,
+      "split": "test",
+      "sha256": "3818e8a89017b205fd1b2891ab9a09042f9d4e444a73c4049ce09a6ca245baa7"
+    },
+    {
+      "path": "run-10.json",
+      "seed": 210,
+      "split": "test",
+      "sha256": "77ecb4776d348b7a5136188ee1a4a2937957846d5c81bc7230a2a2f6cfc50e43"
+    },
+    {
+      "path": "run-11.json",
+      "seed": 211,
+      "split": "test",
+      "sha256": "8b77858b868c0ee2186c6e4d9cc90b9256e878477bf817f7557a534d8530b999"
+    }
+  ],
+  "note": "Generated simulator measurements; whole-run split. Common separate healthy calibration history. Not physical-network traces."
+}
